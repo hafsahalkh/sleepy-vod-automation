@@ -1,0 +1,3 @@
+@echo off
+echo Opening VODs page in browser...
+start "" "%CD%\vods.html"

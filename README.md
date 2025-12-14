@@ -1,351 +1,169 @@
-# AutoVOD
+# Youtube Uploader
 
-![Releases](https://img.shields.io/github/v/release/jenslys/AutoVOD.svg)
+![Tests](https://github.com/porjo/youtubeuploader/actions/workflows/gotest.yml/badge.svg)
 
-This script automates downloading and uploading [Twitch.TV](https://twitch.tv), [Kick.com](https://kick.com) or [YouTube Live](https://youtube.com/live) streams to a selected upload provider. <br>
+Scripted uploads to youtube.
 
-> [!IMPORTANT]
-> This does not download and upload the **official Twitch/Kick/YouTube VOD** after the stream is finished, but rather uses [streamlink](https://streamlink.github.io/) to record and upload the stream in realtime. So features like [separating different audio track for the VOD](https://help.twitch.tv/s/article/soundtrack-audio-configuration?language=en_US) are not supported. If that is something you are looking for, you should check out [Twitch's manual export to YouTube feature](https://help.twitch.tv/s/article/video-on-demand?language=en_US#:~:text=your%20Video%20Producer.-,Export,-Your%20Twitch%20account).
+- upload video files from local disk or from the web.
+- ratelimit upload bandwidth
 
-Current available upload options:
+## Download
 
-- **Youtube** (Needs no transcoding, so no file is stored on the disc.)
-  - **Direct Upload**
-  - **Re-stream**
-- **Rclone** - _Should_ work with supported all [providers](https://rclone.org/#providers)
-  - **Direct upload** (Needs transcoding, so the stream is **temporally stored** on the disc before uploading)
-- **Local**
-  - **Local file** (Downloads the stream locally to your machine)
-
-## Installation
-
-### Automatic Installation
-
-> **Note**
-> Only supports APT or DNF. If you are using a different package manager, you will have to install the required packages manually.
-
-```bash
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/jenslys/autovod/master/install.sh)"
-```
-
-### Manual Installation
-
-<details>
-<summary>Required packages</summary>
-
-#### PM2
-
-```bash
-apt-get install npm
-npm install pm2 -g
-pm2 startup
-```
-
-#### Streamlink
-
-```bash
-apt-get install python3-pip tar
-pip3 install --upgrade streamlink
-```
-
-#### JQ
-
-```bash
-apt-get install jq
-```
-
-#### YoutubeUploader
-
-If you want to upload to YouTube
-
-<details>
-<summary>Instructions</summary>
-<br>
-
-```bash
-wget https://github.com/porjo/youtubeuploader/releases/download/23.03/youtubeuploader_23.03_Linux_x86_64.tar.gz
-tar -xvf youtubeuploader_23.03_Linux_x86_64.tar.gz && rm youtubeuploader_23.03_Linux_x86_64.tar.gz
-mv youtubeuploader /usr/local/bin/youtubeuploader
-```
-
-</details>
-
-#### Rclone
-
-If you want to upload to an any of the Rclone [providers](https://rclone.org/#providers)
-
-<details>
-<summary>Instructions</summary>
-<br>
-
-```bash
-apt-get install rclone
-```
-
-</details>
-
-#### FFMPEG
-
-If you want to enable the re-encoding or re-streaming feature
-
-<details>
-<summary>Instructions</summary>
-<br>
-
-```bash
-apt-get install ffmpeg
-```
-
-</details>
-
-#### AutoVOD
-
-```bash
-git clone https://github.com/jenslys/autovod.git
-cd autovod
-```
-
-#### Sample video
-
-```bash
-wget -c -O sample.mp4 https://download.samplelib.com/mp4/sample-5s.mp4
-```
-
-</details>
+Grab a [precompiled binary](https://github.com/porjo/youtubeuploader/releases) for Linux, Mac or Windows or build it yourself.
 
 ## Setup
 
-### Youtube setup
+### Youtube API
 
-<details>
-<summary>Instructions</summary>
-<br>
+Talking to the Youtube API requires oauth2 authentication. As such, you must:
 
-Set up your credentials to allow YouTubeUploader to upload videos to YouTube.
+1. Create an account on the [Google Developers Console](https://console.developers.google.com)
+1. Create a new project for this app
+1. Enable the Youtube API (APIs & Services -> Enable APIs and Services -> Click 'ENABLE APIS AND SERVICES' top right). Select 'YouTube Data API v3'
+1. Create OAuth consent screen (APIs & Services -> OAuth Consent Screen)
+   - Add a test user in "Audience -> Test users". This can be any Google User account but it should correspond with the Youtube account where videos will be uploaded.
+1. Create Credentials (APIs & Services -> Credentials -> click 'CREATE CREDENTIALS'), select 'OAuth client ID', select 'Web application'
+   - Add an 'Authorized redirect URI' of 'http://localhost:8080/oauth2callback'
+1. Download the client secrets JSON file (click download icon next to newly created client ID) and save it as file `client_secrets.json` in the same directory as the utility e.g.
 
-1. Create an account on [Google Developers Console](https://console.developers.google.com)
-1. Create a new project
-1. Enable the [YouTube Data API (APIs & Auth -> Library)](https://console.cloud.google.com/apis/library/youtube.googleapis.com)
-1. Go to the [Consent Screen](https://console.cloud.google.com/apis/credentials/consent) section, setup an external application, fill in your information and add the user/s that are going to be using the app (Channel/s you are uploading videos to). Enable the **".../auth/youtube.upload"** scope. Then save.
-1. Go to the [Credentials](https://console.cloud.google.com/apis/api/youtube.googleapis.com/credentials) section, click "Create credentials" and select "OAuth client ID", select Application Type 'Web Application'. Add a 'Authorised redirect URI' of `http://localhost:8080/oauth2callback`
-1. Once created click the download (JSON) button in the list and save it as `client_secrets.json`
-1. Getting token from YouTube:
+```json
+{
+  "web": {
+    "client_id": "xxxxxxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com",
+    "project_id": "youtubeuploader-yyyyy",
+    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+    "token_uri": "https://oauth2.googleapis.com/token",
+    "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+    "client_secret": "xxxxxxxxxxxxxxxxxxxx",
+    "redirect_uris": [
+      "http://localhost:8080/oauth2callback"
+    ]
+  }
+}
+```
 
-   1. Due to [recent changes](https://developers.googleblog.com/2022/02/making-oauth-flows-safer.html#disallowed-oob) to the Google TOS, if you are running this utility for the first time and want to run it on a Headless server, you have to first run `youtubeuploader` on your local machine (Somewhere with a web browser)
+**NOTE 1** Google will apply 'private' status on videos uploaded to newly created projects - from [Google's Announcement](https://developers.google.com/youtube/v3/revision_history#july-28,-2020):
 
-      ```bash
-      youtubeuploader -filename sample.mp4
-      ```
+> All videos uploaded via the videos.insert endpoint from unverified API projects created after 28 July 2020 will be restricted to private viewing mode. To lift this restriction, each project must undergo an audit to verify compliance with the Terms of Service.
 
-   1. and then simply copy/move `request.token` and `client_secrets.json` to the remote host. Make sure these are placed inside the `autovod` folder.
+See [Issue #86](https://github.com/porjo/youtubeuploader/issues/86) for more information.
 
-> **Note**
-> To be able to upload videos as either "Unlisted or Public" and upload multiple videos a day, you will have to request an [API audit](https://support.google.com/youtube/contact/yt_api_form) from YouTube. Without an audit your videos will be locked as private and you are limited to how many videos you can upload before you reach a quota.
-
-<details>
-<summary>Tips on passing the audit</summary>
-<br>
-
-I have applied for the audit twice (for two separate projects).
-
-- First time, I was applying because I wanted to archive a particular streamer's streams to YouTube.
-- Second time, I was applying because I needed a higher quota for the testing and development of AutoVOD.
-
-Both times I was accepted fairly easily.
-
-Since this tool isn't very complex, I typed almost the same thing on all fields, along the lines of:
-
-> "I am going to upload a certain twitch user VODS to YouTube and need a higher quote because the streamer streams multiple times a week for x amount of hours. The tool is internal, so the only person that is authenticating through it is me. This is using Youtube Data API to upload to videos."
-
-I also linked/referenced this GitHub page (Don't know if that helped my case).
-
-The field that wants you to upload a screen recording of the program; I just screen recorded myself doing the `youtubeuplaoder --filename sample.mp4` command. Since that is how we get the token from youtube. You could also record the process starting AutoVOD.
-
-> **Note**
-> It took around 20 days from submission to them accepting the audit.
-
-I am leaving open the GitHub issue regarding this, in case people want to discuss or share their experience: [#32](https://github.com/jenslys/autovod/issues/32)
-
-</details>
-
-</details>
-
-### Rclone setup
-
-<details>
-<summary>Instructions</summary>
-
-#### Refer to your provider on how to configure Rclone
-
-https://rclone.org/#providers
-
-</details>
+**NOTE 2** By default you will only be able to upload ~6 videos every 24 hours due to quota restrictions set by Google. See [Issue #119](https://github.com/porjo/youtubeuploader/issues/119) for more information.
 
 ## Usage
 
-### Config file
+At a minimum, just specify a filename:
 
-We will create a dedicated config file for each steamer, in case are monitoring multiple streamers with different settings.
-
-#### Create config file
-
-> Note: Case sensitive, make sure to type the capitalization for the username the same on all inputs and files.
-
-```bash
-cp default.config StreamerNameHere.config
+```
+./youtubeuploader -filename blob.mp4
 ```
 
-#### Edit the config
+If it is the first time you've run the utility, a browser window should popup and prompt you to provide Youtube credentials. A token will be created and stored in `request.token` file in the local directory for subsequent use. To run the utility on a headless-server, generate the token file locally first, then simply copy the token file along with `youtubeuploader` and `client_secrets.json` to the remote host.
 
-Edit your newly created config
-
-```bash
-nano StreamerNameHere.config
+Full list of options:
 ```
-
-##### Optional additional setup steps
-
-<details>
-<summary>Stream metadata</summary>
-
-**This currently only works if you are using Twitch.TV**
-
-If you want to add stream metadata to your video, you will need to deploy an api wrapper for the Twitch API. You can find the instructions on how to do that [here](https://github.com/jenslys/twitch-api-wrapper). Once you have the wrapper deployed, you will need to add the url in the API_URL field in the config file and enable the API_CALLS field.
-
-</details>
-
-<details>
-<summary>Disable ads</summary>
-
-##### Fetching the OAuth token from
-
-Follow the instructions [here](https://streamlink.github.io/cli/plugins/twitch.html#authentication) to get your OAuth token.
-
-Then add the OAuth token: `--twitch-api-header=Authorization=OAuth YOURCODEHERE` to the `STREAMLINK_OPTIONS` field in the config file.
-
-##### Other options
-
-Other options can be found [here](https://streamlink.github.io/cli.html#twitch)
-
-</details>
-
-### Start AutoVOD
-
-```bash
-# Name the PM2 process and pass the streamer name to the script
-pm2 start AutoVOD.sh --name <StreamerName> -- <StreamerName>
-pm2 save
+Usage:
+  -cache string
+        token cache file (default "request.token")
+  -caption string
+        caption filename. Can be a URL
+  -categoryId string
+        video category Id
+  -chunksize int
+        size (in bytes) of each upload chunk. A zero value will cause all data to be uploaded in a single request (default 16777216)
+  -debug
+        turn on verbose log output
+  -description string
+        video description (default "uploaded by youtubeuploader")
+  -filename string
+        video filename. Can be a URL. Read from stdin with '-'
+  -language string
+        video language (default "en")
+  -limitBetween string
+        only rate limit between these times e.g. 10:00-14:00 (local time zone)
+  -metaJSON string
+        JSON file containing title,description,tags etc (optional)
+  -metaJSONout string
+        filename to write uploaded video metadata into (optional)
+  -notify
+        notify channel subscribers of new video. Specify '-notify=false' to disable. (default true)
+  -oAuthPort int
+        TCP port to listen on when requesting an oAuth token (default 8080)
+  -playlistID value
+        playlistID to add the video to. Can be used multiple times
+  -privacy string
+        video privacy status (default "private")
+  -quiet
+        suppress progress indicator
+  -ratelimit int
+        rate limit upload in Kbps. No limit by default
+  -recordingDate value
+        recording date e.g. 2024-11-23
+  -secrets string
+        Client Secrets configuration (default "client_secrets.json")
+  -sendFilename
+        send original file name to YouTube (default true)
+  -tags string
+        comma separated list of video tags
+  -thumbnail string
+        thumbnail filename. Can be a URL
+  -title string
+        video title
+  -version
+        show version
 ```
+*NOTE:* When specifying a URL as the filename, the data will be streamed through the localhost (download from remote host, then upload to Youtube)
 
-Notes:
-- If exactly one `*.config` (excluding `default.config`) exists in the folder, you can omit the streamer name and just run `pm2 start AutoVOD.sh --name <AnyName>`. The script will auto-select that config.
-- You can also pass the name via `-n`, e.g. `pm2 start AutoVOD.sh --name <StreamerName> -- -n <StreamerName>`.
+If `-quiet` is specified, no upload progress will be displayed. Current progress can be output by sending signal `USR1` to the process e.g. `kill -USR1 <pid>` (Linux/Unix only).
 
-#### Check status
+### Metadata
 
-```bash
-pm2 status
+Video title, description etc can specified via the command line flags or via a JSON file using the `-metaJSON` flag. An example JSON file would be:
+
+```json
+{
+      "title": "my test title",
+      "description": "my test description",
+      "tags": [
+            "test tag1",
+            "test tag2"
+      ],
+      "privacyStatus": "private",
+      "madeForKids": false,
+      "embeddable": true,
+      "license": "creativeCommon",
+      "publicStatsViewable": true,
+      "publishAt": "2017-06-01T12:05:00+02:00",
+      "categoryId": "10",
+      "recordingDate": "2017-05-21",
+      "playlistIds": [
+            "xxxxxxxxxxxxxxxxxx",
+            "yyyyyyyyyyyyyyyyyy"
+      ],
+      "playlistTitles": [
+            "my test playlist"
+      ],
+      "language": "fr",
+      "localizations": {
+            "en": {
+                  "title": "My English Title",
+                  "description": "My English description"
+            },
+            "it": {
+                  "title": "Il mio titolo in italiano",
+                  "description": "La mia descrizione in italiano"
+            }
+      },
+      "containsSyntheticMedia": false
+}
 ```
-
-#### Check logs
-
-```bash
-pm2 logs
-```
-
-## Using docker
-
-This script can be used inside a docker container. To build a container, first execute all [Setup-Steps](#setup), then build the image:
-
-```bash
-docker build --build-arg USERNAME=<Streamer Name Here> -t autovod .
-```
-
-You can now run this container
-
-```bash
-docker run -d autovod <Streamer Name Here>
-```
-
-Or you can run both commands in one line
-
-```bash
-./buildRunDocker.sh <Streamer Name Here>
-```
-
-## FAQ
-
-<details>
-<summary>I am getting "[Error 32] Broken pipe"</summary>
-<br>
-
-There are multiple reasons this error can occur, check the following
-
-#### YouTube
-
-- That you have not reached your [YouTube quota limit](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits#:~:text=Projects%20that%20enable%20the%20YouTube,majority%20of%20our%20API%20users.)
-- That your YouTube credential files have not expired
-- You can check these by running `youtubeuploader --filename sample.mp4`
-  then checking the output.
-
-#### Rclone
-
-- You have configured `rclone` correctly
-- You have inserted the correct variables inside the config.
-
-#### Server resource exhaustion
-
-- Uploading VODs require a lot of bandwidth, check if the upload fails because your provider is limiting or cutting of the upload.
-
-</details>
-
-<details>
-<summary>My tokens keep getting revoked</summary>
-<br>
-
-- Visit the [OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent) and click on the publish button to change from the testing status to the published status.
-
-</details>
-
-<details>
-<summary>My video keeps getting marked as private</summary>
-<br>
-
-- To be able to upload videos as either "Unlisted or Public" and upload multiple videos a day, you will have to request an [API audit](https://support.google.com/youtube/contact/yt_api_form) from YouTube. Without an audit your videos will be locked as private and you are limited to how many videos you can upload before you reach a quota.
-
-</details>
-
-<details>
-<summary>I cant upload videos longer then 15 minutes</summary>
-<br>
-
-- You will need to [verify](http://youtube.com/verify) your phone number on youtube to upload videos longer then 15 min
-
-</details>
-
-<details>
-<summary>One or more required files are missing</summary>
-<br>
-
-The following files are required for the script to work:
-
-- `nameOfStreamer.config`
-- `request.token` (Only if uploading to YouTube)
-- `client_secrets.json` (Only if uploading to YouTube)
-
-It should look something like this:
-
-![Screenshot](https://cdn.lystad.io/autovod_folder.jpeg)
-
-</details>
+- all fields are optional
+- use `\n` in the description to insert newlines
+- times can be provided in one of two formats: `yyyy-mm-dd` (UTC) or `yyyy-mm-ddThh:mm:ss+zz:zz`
+- any values supplied via `-metaJSON` will take precedence over flags
 
 ## Credit
 
-- Original script by [arnicel](https://github.com/arnicel/autoTwitchToYouTube)
-- YoutubeUploader by [porjo](https://github.com/porjo/youtubeuploader)
-- Streamlink by [streamlink](https://github.com/streamlink/streamlink)
-- Icon by [xyaia](https://macosicons.com/#/u/xyaia)
+Based on [Go Youtube API Sample code](https://github.com/youtube/api-samples/tree/master/go)
 
-## License
-
-Licensed under the [MIT License](LICENSE.md)
+Thanks to [github.com/tokland/youtube-upload](https://github.com/tokland/youtube-upload) for insight into how to update playlists.

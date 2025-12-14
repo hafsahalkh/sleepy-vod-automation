@@ -1,0 +1,47 @@
+name: Update VODs List
+
+on:
+  # Allow manual trigger
+  workflow_dispatch:
+    inputs:
+      vod_url:
+        description: 'YouTube VOD URL'
+        required: true
+      vod_title:
+        description: 'VOD Title'
+        required: true
+
+jobs:
+  update-vods:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+
+    - name: Add VOD to list
+      run: |
+        # Read existing vods.json
+        if [ ! -f vods.json ]; then
+          echo '{"vods": []}' > vods.json
+        fi
+
+        # Add new VOD
+        DATE=$(date +%Y-%m-%d)
+        TIMESTAMP=$(date -Iseconds)
+
+        # Use jq to add the new VOD
+        jq --arg url "${{ github.event.inputs.vod_url }}" \
+           --arg title "${{ github.event.inputs.vod_title }}" \
+           --arg date "$DATE" \
+           --arg timestamp "$TIMESTAMP" \
+           '.vods = [{url: $url, title: $title, date: $date, addedAt: $timestamp}] + .vods' \
+           vods.json > tmp.json && mv tmp.json vods.json
+
+    - name: Commit and push changes
+      run: |
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+        git add vods.json
+        git commit -m "Add VOD: ${{ github.event.inputs.vod_title }}"
+        git push
